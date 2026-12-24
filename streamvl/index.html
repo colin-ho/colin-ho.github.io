@@ -24,7 +24,6 @@
 <blockquote>Question time: 5 seconds. Latest video pair: &lt;4.2 seconds&gt;. What type of shot did the player in purple attempt? Answer in one short sentence.</blockquote>
 <div class="answers"><div><small>220 tokens per pair</small>A layup.</div><div><small>124 tokens per pair</small>layup</div></div>
 <p>Three seconds into the same play, I’d asked what number the player driving to the basket was wearing. Both versions answered “1.” At 1.5 seconds you can see 11 on the ball handler’s jersey. The teammate under the basket is wearing 77.</p>
-<p>That’s why I wanted a benchmark. Getting the same answer after removing almost half the tokens is less impressive if both answers are wrong.</p>
 <h2 id="setup">Experimental setup</h2>
 <p>I used <a href="https://huggingface.co/Qwen/Qwen3.5-4B">Qwen3.5-4B</a> in BF16. I kept the architecture and weights fixed. All the latency measurements below are single-stream runs on one NVIDIA H100 80 GB.</p>
 <p>I sampled at 2 fps and resized each frame to 640 × 352. I chose 2 fps as a reference after an initial sampling sweep found little benefit from increasing it to 8 fps on 40 development videos. A 300 ms event can still fall between samples. Faster inference alone won’t fix that.</p>
