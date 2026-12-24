@@ -2,9 +2,9 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="only light">
 <title>Making a vision-language model faster for live video · Colin Ho</title>
-<meta name="description" content="A minute of video, 13,200 visual tokens and 65 ms to the first token. I measured what it costs to keep a vision-language model ready to answer, and how much video I could leave out.">
+<meta name="description" content="I tested how caching and dropping visual tokens affect latency and accuracy in Qwen3.5-4B.">
 <link rel="canonical" href="https://colin-ho.github.io/streamvl/"><link rel="icon" href="data:,">
-<meta property="og:title" content="Making a vision-language model faster for live video · Colin Ho"><meta property="og:description" content="A minute of video, 13,200 visual tokens and 65 ms to the first token. I measured what it costs to keep a vision-language model ready to answer, and how much video I could leave out.">
+<meta property="og:title" content="Making a vision-language model faster for live video · Colin Ho"><meta property="og:description" content="I tested how caching and dropping visual tokens affect latency and accuracy in Qwen3.5-4B.">
 <meta property="og:image" content="https://colin-ho.github.io/streamvl/basketball.jpg">
 <link rel="stylesheet" href="/blog.css?v=7">
 <script defer src="/motion.js?v=7"></script></head>
@@ -13,11 +13,9 @@
 <main><article>
 <time datetime="2026-12-24">December 24, 2026</time>
 <h1>Making a vision-language model faster for live video</h1>
-<p>A browser agent clicks “Submit.” A confirmation flashes for 300 ms, then the form resets. By the time the agent decides what to do next, the page looks exactly as it did before the click. If it missed the confirmation, it might submit twice.</p>
-<p>I keep coming back to this problem when I think about computer use and robotics. A robot reaching for a part on a conveyor needs to know where it is now and how it got there. Meanwhile, the belt keeps moving.</p>
-<p>I built StreamVL to see how quickly a vision-language model could answer a question about a live video. With one minute of history on a single H100, I got the median time to first token down to <strong>65 ms</strong>. The part that took me longer to appreciate was how much work I’d asked the GPU to do before anyone asked a question.</p>
-<h2 id="motivation">1. Keeping up with a live stream</h2>
-<p>Take this five-second possession. By the time the ball leaves the player’s hand, the model could already have processed the drive. I wanted to find out how much of that work I could reuse, and how much of the video I could leave out.</p>
+<p>I built StreamVL to see how quickly Qwen3.5-4B could answer questions about a live video. I measured how much time I could save by reusing the model’s state between questions, then tested how many visual tokens I could drop before accuracy suffered.</p>
+<h2 id="motivation">1. Asking questions about a basketball clip</h2>
+<p>Here’s the same five-second clip with two different token budgets.</p>
 <figure class="lead"><div class="comparison"><div class="labels"><span>220 tokens</span><span>124 tokens</span></div><video width="1080" height="960" muted playsinline loop preload="metadata" poster="/streamvl/basketball.jpg" aria-label="The same basketball drive shown simultaneously with all 220 cells on the left and a different random set of 124 cells each second on the right."><source src="/streamvl/basketball.mp4" type="video/mp4"></video></div>
 <figcaption>I kept 220 visual tokens per frame pair on the left and 124 on the right. The blank squares mark tokens I removed <em>after</em> vision encoding. The encoder saw the whole frame in both cases.</figcaption>
 <figcaption class="credit"><a href="https://commons.wikimedia.org/wiki/File:NBA室内篮球比赛.webm">NBA footage by flypotato</a> · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · Silent excerpt with grids and masking added.</figcaption></figure>
