@@ -13,7 +13,7 @@
 <main><article>
 <time datetime="2026-12-24">December 24, 2026</time>
 <h1>Making a vision-language model faster for live video</h1>
-<p>I built StreamVL to see how quickly Qwen3.5-4B could answer questions about a live video. I measured how much time I could save by reusing the model’s state between questions, then tested how many visual tokens I could drop before accuracy suffered.</p>
+<p>I wanted to see how quickly a VLM could answer questions about a live video.</p>
 <h2 id="motivation">1. Asking questions about a basketball clip</h2>
 <p>Here’s the same five-second clip with two different token budgets.</p>
 <figure class="lead"><div class="comparison"><div class="labels"><span>220 tokens</span><span>124 tokens</span></div><video width="1080" height="960" muted playsinline loop preload="metadata" poster="/streamvl/basketball.jpg" aria-label="The same basketball drive shown simultaneously with all 220 cells on the left and a different random set of 124 cells each second on the right."><source src="/streamvl/basketball.mp4" type="video/mp4"></video></div>
