@@ -13,7 +13,9 @@
 <main><article>
 <time datetime="2026-12-24">December 24, 2026</time>
 <h1>Making a vision-language model faster for live video</h1>
-<p>I built StreamVL around a frozen <a href="https://huggingface.co/Qwen/Qwen3.5-4B">Qwen3.5-4B</a>. On 58 seconds of video, median time to first token fell from <strong>1,782 ms to 18 ms</strong>. Most of that gain came from running incremental prefill as frames arrived.</p>
+<p>A browser agent clicks “Submit.” A confirmation flashes for 300 ms, then the form resets. By the time the agent decides what to do next, the page looks exactly as it did before the click. If it missed the confirmation, it might submit twice.</p>
+<p>I’m interested in the same problem in robotics. A robot tracking a part on a conveyor needs its latest position and enough history to estimate its motion. In both cases, I’d like the model to keep watching while it generates, without reprocessing the entire stream at every decision.</p>
+<p>I built StreamVL to isolate the video side of that problem. I benchmarked video QA with a frozen <a href="https://huggingface.co/Qwen/Qwen3.5-4B">Qwen3.5-4B</a>. With 58 seconds of history, median time to first token fell from <strong>1,782 ms to 18 ms</strong>. Most of that gain came from running incremental prefill as frames arrived.</p>
 <h2>Query latency before and after each optimization</h2>
 <table class="perf"><thead><tr><th>RTX 5090 · 58 s history</th><th>Before</th><th>After</th><th>Gain</th></tr></thead><tbody>
 <tr><td>Fused DeltaNet kernels</td><td>1,782 ms</td><td>1,404 ms</td><td>1.27×</td></tr>
@@ -79,7 +81,7 @@
 <tr><td>Inter-token latency</td><td>16 ms</td><td>84 ms</td></tr>
 </tbody></table>
 <p class="note">One 45-second replay per policy, nine questions each. Video decoding ran ahead. These maxima exclude decode lag.</p>
-<p>The state swap itself took about 0.7 ms. The longer gap between generated tokens came from running ingestion on the same worker. For a robot or a computer-use agent, I’d track frame age alongside TTFT. A browser agent can respond immediately and still click a button that disappeared three seconds ago. In these replays, the maximum age of the latest ingested frame fell from 4.39 s to 1.08 s.</p>
+<p>The state swap itself took about 0.7 ms. The longer gap between generated tokens came from running ingestion on the same worker. The maximum age of the latest ingested frame fell from 4.39 s to 1.08 s. Scheduling only helps if the event was captured. At 2 fps, the 300 ms confirmation can fall entirely between two frames.</p>
 
 <h2>Explicit timestamps reduced stale answers on long prefixes</h2>
 <p>On an 18-minute kitchen video I tested 20 current-action questions and 36 recall questions. The distractors included actions from earlier in the clip. On current-action questions, a 10-second sliding window scored 85% versus 59% for the full prefix. On recall, the full prefix won 89% to 40%.</p>
@@ -95,7 +97,7 @@
 <tr><td>One pair every second</td><td>77.3%</td></tr>
 </tbody></table>
 <p class="note">1,151 multiple-choice questions, restricted to frames captured before each question.</p>
-<p>On the OVO subset, background ingestion fell from 35.4 to 7.3 ms per second of video and KV growth fell from 451 to 113 MB per minute. Refresh raised median TTFT from 19.3 to 48.2 ms. That trade works best when questions are infrequent. Events between samples are still lost.</p>
+<p>On the OVO subset, background ingestion fell from 35.4 to 7.3 ms per second of video and KV growth fell from 451 to 113 MB per minute. Refresh raised median TTFT from 19.3 to 48.2 ms. That trade works best when questions are infrequent. A refresh can tell the agent that the form is empty again. It can’t recover the confirmation if it fell between samples.</p>
 
 <h2>Lossless temporal deltas failed to improve on per-group compression</h2>
 <p>I compared consecutive post-merger grids at corresponding spatial positions across 176 transitions from 16 clips. I measured cosine similarity, relative L2 error and compressed size. For the lossless test I XORed consecutive BF16 grids, separated the byte planes and compressed each residual with zlib level 1. The control used the same layout and compressor on each grid independently.</p>
