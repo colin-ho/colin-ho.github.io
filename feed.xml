@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>Colin Ho</title><link>https://colin-ho.github.io/</link><description>Notes on systems and machine learning.</description><atom:link href="https://colin-ho.github.io/feed.xml" rel="self" type="application/rss+xml"/>
+<item><title>How much video can a language model afford to forget?</title><link>https://colin-ho.github.io/streamvl/</link><guid>https://colin-ho.github.io/streamvl/</guid><pubDate>Thu, 24 Dec 2026 03:55:00 GMT</pubDate><description>I randomly discarded almost 95% of the visual tokens in a video stream. Reading the input got 8.5× faster. The whole pipeline got just 1.32× faster.</description></item></channel></rss>
