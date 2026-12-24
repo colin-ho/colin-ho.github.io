@@ -63,3 +63,9 @@ figure>svg{max-width:590px;margin:auto}
 .index figure>a{color:inherit;text-decoration:none}
 @media(max-width:520px){svg text{font-size:17px}svg .label{font-size:18px}}
 @media print{header,footer{display:none}figure,table{break-inside:avoid}*{animation:none!important}}
+.perf td:nth-child(2){color:inherit;font-weight:400}
+.perf td:last-child{color:var(--accent);font-weight:600}
+.perf td:not(:first-child){white-space:nowrap}
+.perf small{display:block;font-size:.85rem;color:var(--muted);font-weight:400}
+code{font:.88em var(--mono);overflow-wrap:anywhere}
+@media(max-width:430px){.perf{font-size:.8rem}.perf th,.perf small{font-size:.75rem}.perf td,.perf th{padding-left:.28rem}.perf td:first-child,.perf th:first-child{padding-left:0}}
