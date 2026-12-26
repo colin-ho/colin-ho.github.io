@@ -32,8 +32,8 @@
 <h2 id="evaluation">Evaluation</h2>
 <p>I wanted to understand three things. How quickly could the model respond to a question? How much computation would it take to continuously process incoming video? And how much accuracy would I lose by compressing the visual input?</p>
 <h3>Latency and ingestion cost</h3>
-<p>I measured response latency as <strong>time to first token (TTFT)</strong>, the time from when a question arrives to when the model generates its first token. For cached runs, I waited until the cache was up to date before asking the question.</p>
-<p>That leaves out the work of keeping the cache current. I measured <strong>ingestion cost</strong> separately in milliseconds of processing per second of video, starting from decoded frames. At 2 fps, that’s one frame pair per second.</p>
+<p>I measured response latency as <strong>time to first token (TTFT)</strong>, the time between asking a question and receiving the first generated token.</p>
+<p>That excludes any work the model did before the question arrived. I measured <strong>ingestion cost</strong> separately, in milliseconds of processing per second of incoming video, starting from decoded frames.</p>
 <p>I used three OVO-Bench clips and asked the same question at 5, 10, 20, 30, 45, 58 and 60 seconds. Each call saw only the video up to that point, with no previous conversation.</p>
 <blockquote>Describe what is happening in the latest frames in one short sentence.</blockquote>
 <p>At each timestamp, I report the median TTFT across 12 calls, four per clip. I timed complete captions separately, then ran a <a href="#scheduling">real-time replay</a> where new frames kept arriving during generation.</p>
