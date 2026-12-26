@@ -30,12 +30,15 @@
 <p>At this resolution, every pair of consecutive frames produces 220 visual tokens. At 2 fps, that’s 13,200 visual tokens per minute, excluding timestamps and text.</p>
 <p>I worked on two parts of the system. For <strong>inference execution</strong>, I kept the visual input fixed and changed when and how the model processed it. For <strong>visual compression</strong>, I changed the input itself and measured what the model lost.</p>
 <h3>Latency and ingestion cost</h3>
-<p>I picked three OVO-Bench clips with annotated questions around the one-minute mark. To compare the cost of different history lengths, I replaced those questions with the same prompt at 5, 10, 20, 30, 45, 58 and 60 seconds.</p>
+<p>I measured response latency as <strong>time to first token (TTFT)</strong>, the time from when a question arrives to when the model generates its first token. For cached runs, I waited until the cache was up to date before asking the question.</p>
+<p>That leaves out the work of keeping the cache current. I measured <strong>ingestion cost</strong> separately in milliseconds of processing per second of video, starting from decoded frames. At 2 fps, that’s one frame pair per second.</p>
+<p>I used three OVO-Bench clips and asked the same question at 5, 10, 20, 30, 45, 58 and 60 seconds. Each call saw only the video up to that point, with no previous conversation.</p>
 <blockquote>Describe what is happening in the latest frames in one short sentence.</blockquote>
-<p>Each question saw the video up to that point, with no previous conversation. I timed from question arrival to the first generated token (TTFT). For cached methods, I waited for the cache to catch up before starting the clock. I measured the cost of keeping up separately, in milliseconds of processing per second of incoming video.</p>
-<p>The latency sweep stopped at one token. I ran a separate test that let the model finish the caption, then a <a href="#scheduling">real-time replay</a> where new frames continued arriving during generation.</p>
+<p>At each timestamp, I report the median TTFT across 12 calls, four per clip. I timed complete captions separately, then ran a <a href="#scheduling">real-time replay</a> where new frames kept arriving during generation.</p>
 <h3>Video understanding accuracy</h3>
-<p>I used 1,151 timestamped multiple-choice questions from two development subsets. The footage includes cooking, first-person video, films, games and instructional videos.</p>
+<p>To see what the model missed as I removed visual tokens, I measured how often it picked the correct answer to a multiple-choice question. I used the captions only for timing.</p>
+<p>For each question, I showed the model only complete frame pairs captured before the question’s timestamp. I rotated the answer choices to reduce position bias and took the highest-probability letter each time. I averaged the scores across rotations first, then across questions.</p>
+<p>I used 1,151 questions from the development subsets of OVO-Bench and StreamingBench. The videos include first-person footage, cooking demonstrations, films and games.</p>
 <div class="data"><table><thead><tr><th>Benchmark</th><th>Videos</th><th>Questions</th></tr></thead><tbody>
 <tr><td><a href="https://github.com/JoeLeelyf/OVO-Bench">OVO-Bench</a></td><td>358</td><td>953</td></tr>
 <tr><td><a href="https://huggingface.co/datasets/mjuicem/StreamingBench">StreamingBench</a></td><td>40</td><td>198</td></tr>
@@ -45,7 +48,6 @@
 <p>Other questions require remembering an earlier event. I’ve paired an earlier frame with the scene just before each question.</p>
 <figure class="examples"><div class="twoup"><div><img src="towel-before.jpg" width="560" height="420" loading="lazy" alt="A hand reaches for a paper towel beside the sink"><small>01:42.5 · Earlier</small></div><div><img src="towel.jpg" width="560" height="420" loading="lazy" alt="The person is holding the paper towel"><small>01:58.5 · Latest frame</small></div></div>01:59 · Where was the paper towel before I picked it?</figure>
 <figure class="examples"><div class="twoup"><div><img src="bowl-before.jpg" width="560" height="420" loading="lazy" alt="Hands dropping sliced vegetables into a bowl"><small>03:54 · Earlier</small></div><div><img src="bowl.jpg" width="560" height="420" loading="lazy" alt="A bowl in the sink after the cook turns away"><small>04:03.5 · Latest frame</small></div></div>04:04 · What did I drop in the bowl in the sink?<figcaption class="credit">Questions and stills from <a href="https://huggingface.co/datasets/JoeLeelyf/OVO-Bench">OVO-Bench</a>, items 1419, 1364, 4 and 1. The two kitchen examples come from <a href="https://ego4d-data.org/">Ego4D</a>. Answer choices omitted here.</figcaption></figure>
-<p>I used only complete frame pairs captured before each question. I rotated the choices, scored the highest-probability answer letter, then averaged correctness within each question and across questions. These scores measure multiple-choice QA. I didn’t grade the captions.</p>
 <h2 id="results">Baseline and results</h2>
 <h3>The baseline reprocesses the entire history</h3>
 <p>My reference implementation treats every question as an independent request. It decodes the local video file from the beginning, samples and resizes frames, runs the vision encoder and prefills the language model with the entire video and question.</p>
