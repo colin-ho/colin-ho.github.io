@@ -101,3 +101,4 @@ code{font:.88em var(--mono);overflow-wrap:anywhere}
 .article table th{vertical-align:bottom}
 .examples a:focus-visible img{outline:2px solid var(--accent)}
 .examples a{display:block;cursor:zoom-in}
+.examples figcaption a{display:inline;cursor:pointer}
