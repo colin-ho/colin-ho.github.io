@@ -94,3 +94,10 @@ code{font:.88em var(--mono);overflow-wrap:anywhere}
 .play .pulse{animation:update 1.25s var(--t) 3 alternate}
 @keyframes update{0%,100%{opacity:1}50%{opacity:.27}}
 }
+.article td:last-child,.article .perf td:last-child{color:inherit;font-weight:400}
+.article .compare td:nth-child(2),.article .perf td:nth-child(2){color:var(--accent);font-weight:600}
+.article ul{padding-left:1.4em}
+
+.article table th{vertical-align:bottom}
+.examples a:focus-visible img{outline:2px solid var(--accent)}
+.examples a{display:block;cursor:zoom-in}
