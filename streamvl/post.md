@@ -251,6 +251,8 @@ For a robot or a computer use agent I’d cache both even if questions are less 
 
 Thirty-three minutes is still short for an agent that runs all day, so next I want to try a learned codec: a small model that decides which tokens to send, trained on what the language model needs to answer questions.
 
+The code and latency recordings are on [GitHub](https://github.com/colin-ho/streamvl).
+
 ## Appendix {#appendix}
 
 ### Example questions {#examples}

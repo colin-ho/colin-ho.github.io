@@ -159,6 +159,7 @@
 <p><strong>Retain the full history in the language model state.</strong> On questions asked 25 minutes after the answer was shown, it scored at least 11 points above every 60-pair state I tried, and it doesn’t have to be prefilled again for each question. The price is about five points of accuracy on recent video and a KV cache that keeps growing.</p>
 <p><strong>Drop up to 44% of the visual tokens when KV cache memory is the constraint.</strong> That takes the native context window from about 19 minutes of video to 33, for about 1.5 points of accuracy on shorter videos.</p>
 <p>Thirty-three minutes is still short for an agent that runs all day, so next I want to try a learned codec: a small model that decides which tokens to send, trained on what the language model needs to answer questions.</p>
+<p>The code and latency recordings are on <a href="https://github.com/colin-ho/streamvl">GitHub</a>.</p>
 <h2 id="appendix">Appendix</h2>
 <h3 id="examples">Example questions</h3>
 <p><strong>LVBench.</strong> The vegetables go into the burger by 3:07. The question is asked at 28:08, when they’re no longer on screen:</p>
