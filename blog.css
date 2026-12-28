@@ -18,9 +18,18 @@ video{display:block;width:100%;height:auto;aspect-ratio:9/8;background:#eee}
 .credit{font-size:.82rem}
 .credit a{color:inherit}
 .lead{margin:1.45rem 0 1.95rem}
-.index article{margin-top:3rem}
-.index h2{font-size:clamp(1.65rem,4vw,2rem);margin:.35rem 0 .8rem}
+.index article{margin:0}
+.index h3{font-size:clamp(1.65rem,4vw,2rem);margin:.35rem 0 .8rem}
+.index .section{color:var(--muted);font-size:1.05rem;letter-spacing:-.01em;margin:3.6rem 0 1.6rem;padding-bottom:.55rem;border-bottom:1px solid var(--line)}
+.entries{list-style:none;margin:0;padding:0}
+.entries li{display:grid;grid-template-columns:224px 1fr;gap:1.3rem;align-items:start;margin:0 0 2.1rem}
+.entries img{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;border:1px solid var(--line);border-radius:4px}
+.entries .post{display:block;font:620 1.17rem/1.32 var(--sans);letter-spacing:-.02em;text-wrap:balance}
+.entries .post:hover{color:var(--accent)}
+.entries .meta{display:block;font-size:.82rem}
 .index p{font-size:1.17rem}
+.index .entries p{font-size:1.03rem;line-height:1.5;margin:.3rem 0 .4rem}
+@media(max-width:560px){.entries li{grid-template-columns:1fr;gap:.75rem}}
 .index figure{margin:1.35rem 0 1.4rem}
 .index header{margin-bottom:2.6rem}
 figure{margin:2.15rem 0 2.65rem}
