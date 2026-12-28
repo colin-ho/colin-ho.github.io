@@ -1,0 +1,477 @@
+Computer use is moving from screenshots to live video. This month OpenAI launched [Skydive](https://openai.com/index/meet-skydive/), their new dedicated computer use application, which streams the whole desktop to the model in real time. OpenAI says Skydive reacts 17× faster. {#motivation}
+
+Robotics is another emerging use case for real time video, and it is making real progress. OpenAI tested [GPT-Ada](https://openai.com/index/voyager/) on 50 robot tasks, including sorting blocks on a moving conveyor belt, and benchmarks like [Embodied Playground](https://arxiv.org/abs/2610.27039) test whether an agent can revise its plan as it sees the results of its actions. The tasks are also getting longer. By Physical Intelligence’s own measure, its new model [π1](https://www.pi.website/blog/pi1) gets halfway, on average, through tasks that take an expert teleoperator almost seven minutes, up from 39 seconds for its model eight months earlier.
+
+Computer use agents and robots both need low latency visuals on the current scene and access to context from minutes earlier. I wanted to see how far an off-the-shelf vision-language model (VLM), Qwen3.5-4B, could get on both without fine-tuning.
+
+**TL;DR**
+
+- **Cache the visual embeddings and language model state incrementally.** For a 60 second live video stream, incremental caching cut median time to first token (TTFT) from 702 to 65 ms, without any measurable difference to accuracy.
+- **Retain the full history in the language model state.** On questions about something shown 25 minutes earlier in the same video, the model scored 69.0% with the full history, against 57.8% with 60 frame pairs spread evenly over the video and 39.5% with only the latest minute. The longer context has a cost: on questions about recent video, the full history scored 5.2 points below a state built from only the latest minute.
+- **Drop up to 44% of the visual tokens when KV cache memory is the constraint.** Video frames contain redundant information. Dropping this redundancy can allow the native 262,144-token context window to cover about 33 minutes of video instead of 19, for a loss of about 1.5 points of accuracy. On questions about something shown 25 minutes earlier, it scored 69.3%, against 69.0% with every token.
+
+## The task {#task}
+
+Video frames arrive continuously. A question can arrive at any point, and the model has to answer from the frames it’s seen up to then. Some questions are about the current scene, and others are about something that happened minutes earlier. The scene keeps changing, so a slow answer can be out of date when it arrives.
+
+![The model can only use frames from before the question. Not to scale.](charts/task.svg)
+
+Each method is judged on TTFT, and on accuracy on multiple-choice benchmarks.
+
+## Results at a glance {#results}
+
+Neither caching nor token reduction changes the model’s weights or architecture.
+
+### Caching {#results-caching}
+
+Qwen3.5-4B turns video into visual embeddings, then prefills them into a language model state. With the question placed after the video, neither depends on the question, so both can be computed as frames arrive and cached.
+
+| One minute of video                               | TTFT      |
+|---------------------------------------------------|-----------|
+| Baseline, no caching                              | 702 ms    |
+| Visual embeddings cached                          | 407 ms    |
+| Visual embeddings and language model state cached | **65 ms** |
+
+Note: Median of 12 requests on one H100, starting from decoded frames. The 702 ms comes from a later run, which measured the other two at 409 and 67 ms.
+
+Caching moves that work ahead of the question. It costs [about 70 ms per second of video](#cost), whether or not a question arrives, and the KV cache grows by [about 430 MiB per minute](#memory).
+
+### Retaining the full history {#results-long}
+
+The cached state covers the whole stream, but can the model still use the early part of it? In one [LVBench](https://huggingface.co/datasets/zai-org/LVBench) video, a burger is made three minutes in. Twenty-five minutes later, the model is asked which vegetables were in it. Over 280 questions like that one:
+
+| What the model keeps                         | Accuracy  |
+|----------------------------------------------|-----------|
+| Full history                                 | **69.0%** |
+| 60 frame pairs, spread evenly over the video | 57.8%     |
+| 60 frame pairs, the latest minute            | 39.5%     |
+| No video, question only                      | 30.0%     |
+
+Note: The full history can go past the native 262,144-token context window, so these runs raised the limit.
+
+The full history has a cost: on questions about recent video, it scored [5.2 points below the latest minute](#long).
+
+### Token reduction {#results-tokens}
+
+The KV cache and the context window limit how much history can be retained. Consecutive frames repeat much of the same information, so some of their visual tokens can be dropped.
+
+| Visual tokens per frame pair | Native context window lasts | Accuracy |
+|------------------------------|-----------------------------|----------|
+| 220, every token             | 19 min                      | 77.3%    |
+| 124, 44% dropped at random   | **33 min**                  | 75.9%    |
+
+Note: 1,151 questions from [StreamingBench and OVO-Bench](#data), with at most 16.6 minutes of video. How long the window lasts is projected from the tokens per pair.
+
+On the questions asked 25 minutes later, dropping 44% made no measurable difference to accuracy. On a live stream, it saved [almost no time](#live). I also compared it with [lower frame rates and resolutions](#compression).
+
+#### An example with 44% fewer tokens {#demo}
+
+Here’s random dropping on a five-second NBA clip. Qwen gives the same answer with 124 visual tokens per frame pair as it does with all 220.
+
+![The blank squares are the tokens that were dropped. Unlike this demo, the benchmark runs keep every token in the first pair.](blocks/demo.html)
+
+> What type of shot did the player in purple attempt? Answer in one short sentence.
+
+![Answers with 220 and 124 tokens per pair](blocks/answers.html)
+
+## Experimental setup {#setup}
+
+### Data {#data}
+
+All the questions are multiple choice, and the model only gets sampled frames, with no audio or subtitles.
+
+- **Long history:** [LVBench](https://huggingface.co/datasets/zai-org/LVBench) has videos of at least 30 minutes, such as TV shows, sports broadcasts and vlogs. It records when the answer to each question is on screen, so each question can be asked right then, and again 25 minutes later. I used 280 questions over 92 videos for this, and another 193 questions, over 78 videos, about recent video.
+- **Caching and token reduction:** 1,151 questions over 398 shorter videos from [StreamingBench](https://github.com/THUNLP-MT/StreamingBench) and [OVO-Bench](https://github.com/JoeLeelyf/OVO-Bench), enough to measure a difference of one or two points. The longest history is 16.6 minutes.
+
+Some answers can be inferred from the question and choices alone, so the long-history results include a score with no video. Random guessing would score 25%. The appendix has [example questions](#examples) and explains [the scoring](#scoring).
+
+### Model and video
+
+The model is [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B), a vision encoder followed by a hybrid language model. Of its [32 language model layers](https://huggingface.co/Qwen/Qwen3.5-4B/blob/main/config.json), eight use full attention with a KV cache, and the other 24 use Gated DeltaNet with [a fixed-size recurrent state](#deltanet).
+
+Video is sampled at two frames per second and resized to 640 × 352. The encoder takes frames in pairs, called temporal groups, so there’s one group per second. Each one becomes a 20 × 11 grid, or 220 visual tokens.
+
+![The count on the right is the running total of visual tokens to prefill, excluding timestamps and prompt text.](charts/tokens.svg)
+
+The model weights are in BF16. Unless noted otherwise, the latency measurements are single-stream runs on one NVIDIA H100 80 GB.
+
+### The baseline {#baseline}
+
+For every question, the baseline decodes the local video file from the beginning, samples and resizes frames, runs the vision encoder and prefills the language model with the entire video and question.
+
+It runs in PyTorch with Hugging Face Transformers, plus the faster [Flash Linear Attention](https://github.com/fla-org/flash-linear-attention) (FLA) kernels for the Gated DeltaNet layers, which cut median TTFT with a minute of video from 2,355 to 1,533 ms.
+
+![PyTorch with FLA, 60 seconds of video. FLA only affects language model (LM) prefill, so the other four bars come from the run without it. These are separate medians, so they don’t sum to the median TTFT.](charts/baseline.svg)
+
+Decoding, which [runs on the CPU](#decoding), is the largest single cost, because even at 2 fps the frames between samples have to be decoded. Starting from decoded frames, the baseline’s TTFT was 702 ms.
+
+Unless noted otherwise, the latency tests use three OVO-Bench clips and this prompt: “Describe what is happening in the latest frames in one short sentence.”
+
+## Caching {#execution}
+
+The history of a live stream grows every second, and the baseline processes all of it for every question, so its TTFT grows too. Starting from the video file, it goes from about 200 ms with 5 seconds of video to 1,533 ms with 60.
+
+Most of that work is repeated, because the only new input is the video that has arrived since the last question. Caching the visual embeddings and the language model state means each frame pair is processed once, as it arrives.
+
+### Caching visual embeddings {#vision}
+
+Qwen’s separation of vision encoder and language model, in addition to the fact that temporal groups are encoded independently without cross-group attention, makes the visual embeddings an easy candidate for caching.
+
+I’d expected the encoder to attend across the entire video to pick up motion, but the [encoder](https://github.com/huggingface/transformers/blob/main/src/transformers/models/qwen3_5/modeling_qwen3_5.py) leaves that to the language model.
+
+Caching the visual embeddings brought median TTFT down to 407 ms, from 1,533 ms starting from the video file or 702 ms starting from decoded frames. Decoding, preprocessing and vision encoding now run as frames arrive, and nearly all of what remains is LM prefill.
+
+### Caching the language model state {#incremental}
+
+The language model is causal, so its state can be cached too, and extended with each new frame pair. This is prefix caching, which serving systems like [vLLM](https://docs.vllm.ai/en/latest/design/prefix_caching.html) and [SGLang](https://arxiv.org/abs/2312.07104) use to share prompts between requests. Here the prefix grows every second, and the recurrent part of the state can’t be rolled back after a question.
+
+#### Branching the state for each question
+
+Prefilling a question and generating its answer also append to the KV cache and overwrite the recurrent state. Without undoing that, the next answer would be conditioned on the previous question and answer too.
+
+![Q2 can use the entire video so far without seeing Q1 or its answer.](charts/branching.svg)
+
+The KV cache can be truncated back to its earlier length. DeltaNet overwrites its state in place, which leaves nothing to truncate, so it has to be copied before the question and restored afterward. That copy is 49.5 MiB [however long the video gets](#deltanet), and TTFT includes the time to make it.
+
+#### Latency over the first minute
+
+![Each point is the median of 12 requests after a warm-up, four per clip. The baseline starts from the video file. [Download the medians](latency.csv).](charts/latency.svg)
+
+With the language model state cached, prefill only covers the question, so TTFT stayed flat. With no caching, or with only the visual embeddings cached, every question still prefills the entire history.
+
+The TTFT saved by caching the language model state carries through to [the complete answer](#captions), once single-token decoding is switched to FlashAttention to avoid [a stall in cuDNN](#attention).
+
+Both caches together scored 77.27% on the 1,151 questions, against 77.16% for the baseline. The 95% interval for the difference runs from −0.15 to +0.37 points, so caching made no measurable difference to accuracy. {#cache-accuracy}
+
+### The cost of maintaining a live stream {#cost}
+
+The ingestion cost is the time it takes to process each second of video as it arrives, measured from decoded frames. A pair is processed once both of its frames have arrived, so the newest frame in the state can be about a second old. If a second of video takes longer than a second to ingest, the system falls behind.
+
+| Mean ingestion cost per video second | Visual embeddings cached | + language model state cached |
+|--------------------------------------|--------------------------|-------------------|
+| First minute · three clips           | 15.4 ms                  | 69.9 ms           |
+| Ten minutes · one longer clip        | 17.5 ms                  | 76.8 ms           |
+
+At about 70 ms per second of video, one stream takes up about 7% of an H100’s time. With a question every 15 seconds on each stream, the slower of two H100 machines kept up with [4 streams and the faster one with 10](#streams). Those streams had only a minute of history.
+
+Memory is the other limit. At 18 minutes, one stream’s KV cache is 7.58 GiB, so I estimate that an 80 GB H100 would run out of memory at around nine streams.
+
+New frames also have to wait while an answer is generated, unless they’re [ingested between output tokens](#scheduling).
+
+### Memory and context {#memory}
+
+The cached embeddings take up 64.5 MiB per minute of video. The recurrent state stays at 49.5 MiB, but the KV cache keeps growing. A second of video is about 230 tokens: 220 visual tokens, plus the timestamp and formatting. At [32 KiB per token](#kv), that’s about 430 MiB of KV cache per minute.
+
+The context window fills up as well. After ten minutes, the stream had used 52.6% of the model’s native 262,144 tokens, and at that rate the window is full after about 19 minutes. Qwen says the window [can be extended](https://huggingface.co/Qwen/Qwen3.5-4B) to about a million tokens.
+
+![Blue is visual tokens, orange is timestamps and formatting, and the striped region is projected from the ten-minute rate.](charts/memory.svg)
+
+Old video can’t be removed from the state in place, because it has already influenced later keys and values, and the recurrent state. Rebuilding the state from a later point took about 5 seconds for five minutes of cached embeddings on an RTX 5090. Whether that’s worth doing depends on how well the model can use the early part of its context.
+
+## Retaining the full history {#long}
+
+If a small part of the video were enough to answer from, the KV cache would stay bounded. To test that, the full history is compared with states built from 60 frame pairs, or about 13,800 tokens, with their original timestamps.
+
+Each of the 280 questions has its answer in the first seven minutes, and is asked twice: as soon as the answer has been shown, and again after 25 more minutes of video. Another 193 questions test recent video after a long history. Each is asked as soon as its answer has been shown, 25 to 45 minutes in.
+
+| What the model keeps                | Early video, asked right away | Early video, asked 25 minutes later | Recent video, asked right away |
+|-------------------------------------|------------------|------------------------|--------------|
+| Full history, every token           | 77.2%            | 69.0%                  | 66.3%        |
+| Full history, 44% dropped at random | 77.0%            | 69.3%                  | 67.0%        |
+| 60 pairs, spread evenly             | 75.0%            | 57.8%                  | 54.0%        |
+| 60 pairs, the latest minute         | 77.4%            | 39.5%                  | 71.5%        |
+| No video, question only             | 30.0%            | 30.0%                  | 25.5%        |
+
+Note: The longest full history was 621,439 tokens, or 362,815 with 44% dropped. In every column, the difference between the first two rows is too small to measure.
+
+**Asked 25 minutes later.** The full history scored 11.3 points above the evenly spread pairs (95% interval 7.3 to 15.2) and 29.5 above the latest minute (23.5 to 35.8). It still loses accuracy over time: it scored 8.2 points lower 25 minutes later than right away (4.4 to 11.8).
+
+**Recent video.** The full history scored 5.2 points below the latest minute (1.9 to 8.4).
+
+Combining the latest 30 pairs with 30 spread ones scored 70.9% on recent video, close to the latest minute, but only 53.5% on questions asked 25 minutes later.
+
+The smaller states also have to be prefilled again for every question: an even sample changes as the video gets longer, and old frames can’t be removed from the latest minute in place. For 60 pairs with cached embeddings, that’s a TTFT of about 400 ms instead of 65.
+
+If every question is about recent video, the latest minute is more accurate and keeps the KV cache bounded, at that higher TTFT. If some are about earlier events, I’d retain the full history.
+
+Other systems select what to keep. [ReKV](https://arxiv.org/abs/2503.00540) stores the KV cache of past video and loads back the parts relevant to each question, though that wouldn’t cover Qwen’s recurrent state. [StreamingVLM](https://arxiv.org/abs/2510.09608) keeps a short window of recent visual tokens and a longer one of text. I haven’t tried either.
+
+## Token reduction {#compression}
+
+Visual tokens are most of what fills the KV cache and the context window. Since consecutive frames repeat much of the same information, the language model may not need all 220 from every pair. Tokens at the same position in consecutive pairs had a mean cosine similarity of 0.955 in static scenes, 0.808 with a moving camera and 0.629 across hard cuts.
+
+There are three ways to reduce the number of visual tokens:
+
+- **Sample at a lower frame rate.** “Plus the newest pair” means the newest frame pair is added when a question arrives, so the current scene is always included.
+- **Encode at a lower resolution.**
+- **Drop tokens after the vision encoder,** at random or by cosine similarity.
+
+All three are compared on the 1,151 questions about shorter videos, and random dropping was also run on LVBench.
+
+| Technique                        | Tokens removed | Accuracy  | Change in points (95% interval) | Native context window lasts |
+|----------------------------------|----------------|-----------|---------------------------------|---------------|
+| Every token, 2 fps               | 0%             | 77.3%     | —                               | 19 min        |
+| Drop tokens at random            | 25%            | 76.3%     | −1.1 (−1.8 to −0.4)             | 25 min        |
+| **Drop tokens at random**        | **44%**        | **75.9%** | **−1.5 (−2.2 to −0.8)**         | **33 min**    |
+| [Drop tokens by cosine similarity](#dropping) | 44%            | 76.1%     | −1.2 (−2.0 to −0.4)             | —             |
+| Lower resolution, 480×256        | 45%            | 74.9%     | −2.5 (−3.5 to −1.5)             | 34 min        |
+| 1 fps                            | 50%            | 72.8%     | −4.6 (−6.0 to −3.2)             | 38 min        |
+| 1 fps, plus the newest pair      | 50%            | 75.9%     | −1.4 (−2.5 to −0.4)             | 38 min        |
+| 0.5 fps, plus the newest pair    | 75%            | 74.4%     | −2.9 (−4.3 to −1.6)             | 76 min        |
+
+Note: 1,151 questions over 398 videos. The 44% random row is the mean of three random seeds. How long the window lasts is projected from the tokens per pair. Similarity drops a different number from each pair, so the table gives no window length for it.
+
+The appendix has [more frame rates and the latency of 1 fps plus the newest pair](#fps). On [held-out videos](#heldout) random dropping lost less, but 298 questions are too few to tell those losses from zero.
+
+**Random or by similarity.** [Dropping tokens by cosine similarity](#dropping) keeps the ones that changed, but it wasn’t measurably better than random dropping. Random dropping also keeps a fixed number of tokens per pair, so it’s predictable how long the context window lasts.
+
+**How many to drop.** I tried six drop rates, [from 25% to 95%](#budgets), and 44% is the largest with a measured loss under two points, the most I wanted to accept. In an exploratory breakdown, the loss on [spatial understanding](#kinds) questions was 4.2 points.
+
+**1 fps plus the newest pair.** It matched the accuracy of dropping 44%. It also makes the context window last 38 minutes and halves the ingestion cost. But the newest pair has to be encoded and prefilled after the question arrives, which [raised median TTFT from 42 to 95 ms](#fps-latency). I’d pick it when several streams share a GPU. I haven’t run it on LVBench.
+
+The gain from dropping tokens is in KV cache memory and context length, not accuracy. After 18 minutes of [a live stream](#live), dropping 44% used 4.42 GiB of KV cache instead of 7.58. If KV cache memory allows it, I’d extend the context window and keep every token. Otherwise, I’d drop 44%.
+
+## Limitations {#limits}
+
+All of these results are from one model, and most latency measurements cover three clips with one prompt. I also haven’t measured how often an agent would miss a brief change on screen.
+
+The long-history test uses edited videos such as cartoons, TV shows and sports broadcasts, not robot cameras or screen recordings. Its 280 questions can’t resolve differences of a point or two.
+
+On the recent-video questions, the full history goes past the native context window, which could explain some of its 5.2-point loss, but not all: on the 78 questions where dropping 44% of the tokens kept the history inside the window, that history still scored 6.7 points below the latest minute (1.7 to 11.6).
+
+## Conclusion {#conclusion}
+
+**Cache the visual embeddings and language model state incrementally.** With a minute of history, caching the language model state as well as the embeddings saves 342 ms per question and costs about 55 ms more per second of video. Total processing time breaks even at a question every six seconds or so.
+
+For a robot or a computer use agent I’d cache both even if questions are less frequent, because video prefill finishes before the question arrives. If TTFT matters less, and questions are rare and only need the last minute or so of context, I’d cache only the visual embeddings.
+
+**Retain the full history in the language model state.** On questions asked 25 minutes after the answer was shown, it scored at least 11 points above every 60-pair state I tried, and it doesn’t have to be prefilled again for each question. The price is about five points of accuracy on recent video and a KV cache that keeps growing.
+
+**Drop up to 44% of the visual tokens when KV cache memory is the constraint.** That takes the native context window from about 19 minutes of video to 33, for about 1.5 points of accuracy on shorter videos.
+
+Thirty-three minutes is still short for an agent that runs all day, so next I want to try a learned codec: a small model that decides which tokens to send, trained on what the language model needs to answer questions.
+
+## Appendix {#appendix}
+
+### Example questions {#examples}
+
+**LVBench.** The vegetables go into the burger by 3:07. The question is asked at 28:08, when they’re no longer on screen:
+
+![Burger question](blocks/lvbench-later.html)
+
+With no video, the model still picks the right answer in three of the four [orderings of the choices](#scoring). Questions about recent video are asked as soon as the answer has been shown. With no video, the model never gets this one right:
+
+![Questions and stills from [LVBench](https://huggingface.co/datasets/zai-org/LVBench), with spelling corrected. Source videos: [burger](https://www.youtube.com/watch?v=O14bbpvy2x0) and [food street](https://www.youtube.com/watch?v=wgBlACG927Y).](blocks/lvbench-recent.html)
+
+**OVO-Bench.** Some questions only need the current scene, such as these two about small text.
+
+![Two questions about the current scene](blocks/current-scene.html)
+
+Other questions ask about an earlier event. In this kitchen clip, you can still see the slices in the bowl when the question arrives, so a correct answer alone doesn’t show whether it came from the earlier frames or just the last one.
+
+![Questions and stills from [OVO-Bench](https://huggingface.co/datasets/JoeLeelyf/OVO-Bench), items 1419, 1364 and 1. The kitchen example comes from [Ego4D](https://ego4d-data.org/). Answer choices omitted here.](blocks/earlier-event.html)
+
+### Scoring multiple-choice answers {#scoring}
+
+A model can lean toward one letter, such as A, whatever the question is. To cancel that out, each question was asked several times with the choices rotated, so each choice appeared once under every letter.
+
+The model’s highest-probability letter counted as its answer each time. If it was right in three of four orderings, the question scored 0.75. The accuracy is the average over all questions.
+
+The baseline encoded the video and prefilled the whole history again for every question, and the orderings of a question shared that one prefill. To check that sharing didn’t matter, the first ordering of 258 questions was also run as a completely separate request. The model picked the same choice in 257 of them.
+
+Across all orderings, the baseline and the cached runs disagreed on 59 of 4,543 answers. In 32 of the 59, the baseline’s top two choices were exactly tied.
+
+### Dropping tokens by cosine similarity {#dropping}
+
+This borrows from video codecs like H.264, which mostly store what changed between full frames. Here, a visual token is sent to the language model only when it has changed.
+
+For each position in the 20 × 11 grid, a new token is compared with the last one sent. If their cosine similarity is above 0.80, the new token is dropped. This removed about 44% of the tokens. The rest keep their original position IDs, so the model still knows where and when each one belongs.
+
+[TimeChat-Online](https://arxiv.org/abs/2504.17343) and [ViCoStream](https://arxiv.org/abs/2606.19849) use similar methods.
+
+This keeps the tokens that changed, so I expected it to beat random dropping. It scored 76.1%. A separate random run, matched to drop the same number from each pair, scored 75.7%. The 95% interval for the difference runs from −0.3 to +1.2 points, so this doesn’t show that similarity is better.
+
+### Accuracy by question type {#kinds}
+
+| Questions                 | Count | Every token | 44% dropped at random | 1 fps + newest pair |
+|---------------------------|-------|-------------|-----------------------|---------------------|
+| Current scene             | 748   | 81.5%       | −1.7 (−2.6 to −0.9)   | −1.0 (−2.1 to +0.2) |
+| Earlier event             | 403   | 69.7%       | −1.0 (−2.2 to +0.1)   | −2.3 (−4.2 to −0.3) |
+| Reading text              | 196   | 88.5%       | −2.0 (−3.8 to −0.1)   | −0.3 (−2.4 to +1.9) |
+| Spatial understanding     | 122   | 63.9%       | −4.2 (−6.9 to −1.6)   | −1.8 (−4.7 to +2.0) |
+| Over 5 minutes of history | 294   | 74.1%       | −1.7 (−2.8 to −0.6)   | −0.9 (−2.7 to +0.8) |
+
+Note: The last two columns are changes in points against every token, with 95% intervals. Random dropping is the mean of three seeds. The rows overlap, and I chose them after seeing the overall result, so they’re exploratory. Spatial understanding had the largest loss of any question type with at least 50 questions.
+
+### Dropping tokens on held-out videos {#heldout}
+
+The main results come from the videos used to develop these methods, so the 25% and 44% drop rates were also run on held-out ones.
+
+| Technique                       | Accuracy | Change in points (95% interval) |
+|---------------------------------|----------|---------------------------------|
+| Every token                     | 77.66%   | —                               |
+| Drop 25% at random, three seeds | 77.01%   | −0.64 (−1.55 to +0.23)          |
+| Drop 44% at random, one seed    | 77.15%   | −0.50 (−1.85 to +0.86)          |
+
+Note: 298 questions over 94 videos.
+
+The losses were smaller here, but each interval includes zero as well as the earlier loss.
+
+### Frame rates from 0.25 to 8 fps {#fps}
+
+On a 110-question pilot, going above 2 fps moved accuracy by about a point in either direction, for two to four times the tokens.
+
+| Frame rate            | Visual tokens per second | Accuracy, 110 questions | Accuracy, 1,151 questions |
+|-----------------------|--------------------------|-------------------------|---------------------------|
+| No video              | 0                        | 51.4%                   | 41.4%                     |
+| 0.25 fps              | 27.5                     | 68.9%                   | —                         |
+| 0.5 fps               | 55                       | 82.0%                   | 67.5%                     |
+| 0.5 fps + newest pair | 55                       | 84.5%                   | 74.4%                     |
+| 1 fps                 | 110                      | 82.5%                   | 72.8%                     |
+| 1 fps + newest pair   | 110                      | —                       | 75.9%                     |
+| **2 fps**             | 220                      | 85.5%                   | **77.3%**                 |
+| 4 fps                 | 440                      | 86.6%                   | —                         |
+| 8 fps                 | 880                      | 84.5%                   | —                         |
+
+Note: The pilot used 40 other StreamingBench videos. “No video” is the score from the question and choices alone. The newest pair adds about 230 tokens per question, which are removed after the answer.
+
+At 1 fps, adding the newest pair when a question arrives won back about three of the 4.6 points lost on the 1,151 questions, reaching the same 75.9% as dropping 44% of the tokens.
+
+Ingestion cost and TTFT on a live stream: {#fps-latency}
+
+| One stream, 18 minutes in   | Ingestion per video second | TTFT  |
+|-----------------------------|----------------------------|-------|
+| 2 fps, every token          | 55 ms                      | 42 ms |
+| 1 fps, plus the newest pair | 27 ms                      | 95 ms |
+
+Note: Median of three passes over one OVO-Bench video on one H100, fed as fast as the model could take it.
+
+This setup was faster than the one in the [caching results](#cost): TTFT with a minute of video was 39 ms instead of 65, and ingestion was 55 ms per second of video instead of about 70. I haven’t isolated why.
+
+### Token dropping on a live stream {#live}
+
+On recorded video, dropping tokens speeds up prefill, because [more pairs fit in each call](#batching). On a live stream, pairs arrive one per second, so there’s nothing to batch. To see whether dropping tokens still saves time, 18 minutes of video went through the model one pair at a time.
+
+| Tokens per pair   | Time per pair, first minute | Time per pair, last minute | KV cache in use | Context window used |
+|-------------------|-----------------------------|----------------------------|-----------------|---------------------|
+| 220 · every token | 48.5 ms                     | 54.8 ms                    | 7.58 GiB        | 95%                 |
+| 165 · 25% dropped | 47.9 ms                     | 55.5 ms                    | 5.77 GiB        | 72%                 |
+| 124 · 44% dropped | 49.0 ms                     | 52.4 ms                    | 4.42 GiB        | 55%                 |
+
+Note: One OVO-Bench video on an H100, fed as fast as the model could take it. Times are the mean of two runs and cover the language model only. Memory and context are at 18 minutes.
+
+Most of the time per pair is overhead that doesn’t depend on how many tokens are in it. Each pair launches about 2,240 separate GPU operations, and the GPU spends most of the time waiting for the CPU to launch the next one. A profile with ten minutes of video cached shows the split:
+
+| Tokens per pair   | GPU computing | GPU idle | Total   |
+|-------------------|---------------|----------|---------|
+| 220 · every token | 25.9 ms       | 48.3 ms  | 74.2 ms |
+| 124 · 44% dropped | 16.8 ms       | 57.9 ms  | 74.6 ms |
+
+Note: Mean of two runs on one H100, on a slower machine than the table above. Totals were timed without the profiler.
+
+Dropping 44% of the tokens cut the GPU’s computing time by 35%, but the total didn’t move. A runtime with less overhead per call, such as one that compiles the model into fewer operations, could turn that into a real saving.
+
+### Stream capacity of one GPU {#streams}
+
+At about 70 ms of work per second of video, one H100 should have time for about 14 streams. To test that, I ran up to 14 one-minute streams at once in real time, without questions and then with one per stream every 15 seconds.
+
+The two H100 machines I got from Modal took 57 and 92 ms per frame pair. The difference is probably the CPU: in a later profile of two other machines, one about 1.5× slower than the other, the GPU’s computing time was the same, and the slower one spent longer [waiting for the CPU](#live).
+
+| H100 machine | Time per pair | Streams, no questions | Streams, with questions |
+|--------------|---------------|-----------------------|-------------------------|
+| Faster       | 57 ms         | 14, the most tried    | 10                      |
+| Slower       | 92 ms         | 10                    | 4                       |
+
+Note: The most streams that kept up, out of 1, 2, 4, 8, 10, 12 and 14. Keeping up means every pair in the last 15 seconds was processed within a second of arriving. Frames were already decoded, and answers were capped at 16 tokens. Attention used FlashAttention, which avoids [a stall in cuDNN](#attention).
+
+Questions lower stream capacity because nothing is batched: while the GPU answers for one stream, new pairs from all of them wait.
+
+### Hardware video decoding {#decoding}
+
+Decoding was the largest cost in the baseline, which makes hardware decoding with NVDEC look attractive. But a live stream only has to be decoded as fast as it plays, and the CPU decoded a minute of video in about 0.8 seconds. Decoding frames as they arrive also takes that work out of the request altogether.
+
+### Attention and DeltaNet state {#deltanet}
+
+**Full attention** appends each new key and value to its layer’s KV cache. A query can read from individual entries all the way back to the first token. Each of the eight full attention layers stores a key and a value for every token, split over four heads of 256 two-byte numbers: {#kv}
+
+8 layers × 2 × 4 heads × 256 × 2 bytes = 32 KiB per token {.center}
+
+**Gated DeltaNet** keeps a 128 × 128 matrix *S* per value head. The matrix acts like a mapping from keys to values that the model continually corrects.
+
+Starting with a zero matrix, the model uses the incoming key to look up the value it would currently predict. It compares that prediction with the actual incoming value and writes a correction based on the difference. Learned gates control how much of the previous state survives and how strongly to apply the correction.
+
+The query then reads from the updated matrix.
+
+Each of the 24 DeltaNet layers has 32 heads, and the matrices are 32-bit floats:
+
+24 layers × 32 heads × 128 × 128 × 4 bytes = 48 MiB {.center}
+
+Each layer also has a short convolution that keeps its last few inputs, which adds 1.5 MiB.
+
+![Schematic of one head. The matrix on the right changes with every token but occupies the same amount of memory.](charts/deltanet.svg)
+
+### Time to a complete caption {#captions}
+
+TTFT only covers the start of an answer. To time whole captions, a separate run used the same prompt with 60 seconds of history, three times per clip per method. All 18 captions finished before the 32-token limit.
+
+| Median · 60 s history | Visual embeddings cached | + language model state cached |
+|-----------------------|--------------------------|-------------------|
+| First token           | 400 ms                   | 52 ms             |
+| Gap between tokens    | 32.2 ms                  | 31.9 ms           |
+| Complete caption      | 912 ms                   | 569 ms            |
+
+Both methods generate the answer the same way, at about 32 ms per token. So the 350 ms saved before the first token carried through to the whole caption. In the first of the three runs, the two methods gave different captions for one clip, even with greedy decoding. The other two runs matched.
+
+### A 400 ms attention stall {#attention}
+
+One caption started in 55 ms but took **8.2 seconds** to finish, at about 400 ms per token instead of 32. Rerunning the same prompt took about half a second.
+
+The profiler showed that PyTorch had picked cuDNN as the attention backend. To isolate it, I replayed a single-token attention call at eight KV cache lengths, twice each:
+
+| Single attention call | New length | Repeat   |
+|-----------------------|------------|----------|
+| Automatic             | 387 ms     | 0.091 ms |
+| Forced cuDNN          | 389 ms     | 0.099 ms |
+| Forced FlashAttention | 0.089 ms   | 0.088 ms |
+
+Note: Medians over the eight lengths.
+
+The slow call happens the first time cuDNN sees a KV cache length. Every new token makes the cache one entry longer, so every token can pay for it. Selecting FlashAttention for single-token decode avoids the stall. I didn’t measure how much of the time went to compiling kernels or constructing execution plans.
+
+### Scheduling ingestion alongside generation {#scheduling}
+
+Generation and ingestion share the language model state, so a long answer makes new frame pairs wait. “Finish first” completes the answer before ingesting new pairs. “Interleave” ingests them between output tokens: it saves the answer branch, advances the video state and resumes the answer from its original prefix.
+
+| One replay per policy   | Finish first | Interleave |
+|-------------------------|--------------|------------|
+| Median TTFT             | 59.6 ms      | 59.7 ms    |
+| Max pair delay          | 2,201 ms     | 142 ms     |
+| Max age of latest frame | 3.20 s       | 1.14 s     |
+| Max gap between tokens  | 43 ms        | 130 ms     |
+
+Note: After ten minutes of history, one frame pair arrived per second for 45 seconds, with nine questions 4.3 seconds apart. TTFT includes queueing. Pair delay runs from both frames being available to the end of their ingestion. All nine answers matched.
+
+Interleaving doesn’t stop questions from waiting for each other. With answers capped at 240 tokens instead of 64, questions waited for seconds under both policies. Under interleaving, five of them saw frames up to four seconds newer than the question. {#stress}
+
+To answer only from the frames that had arrived by then, the state would have to be saved when the question arrives, before ingesting more.
+
+### Token budgets and prefill on recorded video {#batching}
+
+On recorded video, several frame pairs can be prefilled in one call. Each call was filled up to about 3,520 visual tokens, which is 16 pairs with every token and 29 with 44% dropped. Fewer calls made prefill 1.94× faster at 44%.
+
+Tokens are dropped after the vision encoder, so decoding and encoding cost the same, and the whole pipeline is an estimated 1.14× faster.
+
+| Kept after first pair | Accuracy | Prefill speedup | Est. pipeline speedup |
+| --------------------- | -------- | ------------ | ------------------ |
+| 220 · every token     | 77.35%   | 1.00×        | 1.00×              |
+| 165 · 25% dropped     | 76.25%   | 1.46×        | 1.10×              |
+| 124 · 44% dropped     | 75.90%   | 1.94×        | 1.14×              |
+| 88 · 60% dropped      | 74.41%   | 2.83×        | 1.22×              |
+| 55 · 75% dropped      | 72.83%   | 4.24×        | 1.26×              |
+| 22 · 90% dropped      | 68.85%   | 6.96×        | 1.31×              |
+| 11 · 95% dropped      | 64.14%   | 8.53×        | 1.32×              |
+{.compare}
+
+Note: Random dropping with one seed, 1,151 questions. [Download the measurements](curve.csv). Prefill was batched differently from the caching runs, so the run with every token scored 77.35% here instead of 77.27%. The pipeline speedup also counts the measured cost of decoding, vision encoding and answering.
+
+![The bars are pointwise 95% intervals from 20,000 paired bootstrap samples of whole videos, with one random seed. The dashed line marks a two-point loss.](charts/budgets.svg) {#budgets}

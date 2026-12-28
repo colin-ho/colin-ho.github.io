@@ -1,0 +1,4 @@
+title: Answering questions about live video in real time
+description: Caching and token reduction for live video in Qwen3.5-4B: time to first token, and accuracy on questions about video from 25 minutes earlier.
+date: 2026-12-24
+shown date: December 24, 2026
