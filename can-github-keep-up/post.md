@@ -24,7 +24,7 @@ So the number of serious outages did scale with the work. The hours didn't, beca
 
 If you count every serious outage as fully down, Actions went from 99.92% uptime to 99.39%, or from three nines to two.
 
-Just because you're running more jobs doesn't mean the outages should go up as well, right? More jobs is GitHub's whole business. Its [SLA](https://github.com/customer-terms/github-online-services-sla) commits to at least 99.9% uptime for Actions. That's counted per customer and per quarter, by the runs that never started, so my numbers can't tell you whether anyone got less than they were promised. But uptime is what they should be held accountable for, and it's going the wrong way.
+Just because you're running more jobs doesn't mean the outages should go up as well, right? More jobs is GitHub's whole business. It also publishes [an SLA](https://github.com/customer-terms/github-online-services-sla) that promises paying customers at least 99.9% uptime, Actions included. That's counted per customer and per quarter, by the runs that never started, so my numbers can't tell you whether anyone got less than they were promised. But uptime is what they should be held accountable for, and it's going the wrong way.
 
 ## Is it just GitHub?
 
@@ -116,3 +116,4 @@ Maybe more capacity fixes that eventually. But it won't tell us whether opening 
 - **Agents' share of the growth** is about 55%, taking GitHub's "more than 40%" as exactly 40%. It says agents started 17% of pull requests in March and more than 40% in September, when they started 110 million, about 6× March's. That includes private repositories. The chart only covers public ones, where I found marks on 18% and 34%.
 - **Agents and outages by month** have a rank correlation of 0.50 from October 2024 to November 2026, but −0.20 from April to September 2026.
 - **Claude sorted the incident reports.** Separate Claude runs, which couldn't see the first answers, sorted them again as a check. They agreed on at least 95% of the reports in every set.
+- **The data** is here to check: [every incident I counted](data/incidents.csv), with a link to each report, [the serious outages](data/serious-outages.csv) with their hours, and [agent marks by month](data/agent-marks.csv).
