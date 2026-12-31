@@ -1,14 +1,16 @@
-"""Build streamvl/index.html from post.md.
+"""Build a post's index.html from the post.md in its folder.
 
-The title, description and date are in settings.txt. Charts and blocks are pulled in by
-lines like ![caption](charts/x.svg) and ![caption](blocks/x.html).
+The title, description, date and preview image are in settings.txt. Charts and blocks are
+pulled in by lines like ![caption](charts/x.svg) and ![caption](blocks/x.html).
 
-python3 streamvl/build.py                 build once
-python3 streamvl/build.py --serve 8793    preview; rebuilds each time the page is loaded
+python3 build.py streamvl                 build once
+python3 build.py streamvl --serve 8793    preview; rebuilds each time the page is loaded
 """
 import functools, html, http.server, pathlib, re, sys
 
-HERE = pathlib.Path(__file__).resolve().parent
+ROOT = pathlib.Path(__file__).resolve().parent
+POST = sys.argv[1].strip('/')
+HERE = ROOT / POST
 ATTRS = re.compile(r'\s*\{((?:[#.][\w-]+\s*)+)\}$')
 
 
@@ -94,7 +96,7 @@ def build():
     body = re.sub(r'<!--.*?-->', '', body, flags=re.S)
     body = re.sub(r'^(#{2,4} .+)$', r'\n\1\n', body, flags=re.M)  # headings don't need blank lines around them
     out = '\n'.join(block(b.strip()) for b in re.split(r'\n\s*\n', body) if b.strip())
-    page = (HERE / 'template.html').read_text(encoding='utf-8').replace('{{body}}', out)
+    page = (ROOT / 'template.html').read_text(encoding='utf-8').replace('{{body}}', out).replace('{{post}}', POST)
     for k, v in meta.items():
         page = page.replace('{{' + k + '}}', html.escape(v.strip(), quote=True).replace('&#x27;', "'"))
     ids = re.findall(r'\bid="([^"]+)"', page)
@@ -109,7 +111,7 @@ class Preview(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
     def do_GET(self):
-        if self.path.split('?')[0] in ('/streamvl/', '/streamvl/index.html'):
+        if self.path.split('?')[0] in (f'/{POST}/', f'/{POST}/index.html'):
             try:
                 build()
             except (SystemExit, Exception) as e:
@@ -122,10 +124,10 @@ class Preview(http.server.SimpleHTTPRequestHandler):
 
 
 if __name__ == '__main__':
-    if sys.argv[1:2] == ['--serve']:
-        handler = functools.partial(Preview, directory=str(HERE.parent))
-        http.server.ThreadingHTTPServer(('127.0.0.1', int(sys.argv[2])), handler).serve_forever()
+    if sys.argv[2:3] == ['--serve']:
+        handler = functools.partial(Preview, directory=str(ROOT))
+        http.server.ThreadingHTTPServer(('127.0.0.1', int(sys.argv[3])), handler).serve_forever()
     build()
-    print('Built streamvl/index.html')
+    print(f'Built {POST}/index.html')
     if n := (HERE / 'post.md').read_text(encoding='utf-8').count('[TBD]'):
         print(f'{n} placeholders left: not ready to publish')
