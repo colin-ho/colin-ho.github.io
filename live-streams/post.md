@@ -1,4 +1,4 @@
-In [my last post](https://colin-ho.github.io/streamvl/), I modified Qwen3.5-4B's inference code to support real-time question answering on live video. The model receives video at two frames per second. Every second, the new frames are encoded into visual tokens, 44% of those are dropped at random, and the language model prefills the rest into its KV caches and recurrent states. {#motivation}
+In [an earlier post](https://colin-ho.github.io/streamvl/), I modified Qwen3.5-4B's inference code to support real-time question answering on live video. The model receives video at two frames per second. Every second, the new frames are encoded into visual tokens, 44% of those are dropped at random, and the language model prefills the rest into its KV caches and recurrent states. {#motivation}
 
 Questions can arrive at any time. At that point, the only work left is to prefill the question, which produces the first token, and decode the rest of the answer. With a single stream and a minute of video, the median time to first token (TTFT) was 40 ms.
 
@@ -27,7 +27,7 @@ The streams are between 0 and 18 minutes old, spread evenly, so the GPU always h
 The goal is to fit as many streams as possible, under two conditions:
 
 - The video keeps up. Every second of it is processed within a second of arriving.
-- Answers don't get slower. TTFT and the time for the full answer, both median and p95, stay within 10 ms of the slowest run of the last post's code. [The appendix](#how-streams-were-counted) has the exact limits.
+- Answers don't get slower. TTFT and the time for the full answer, both median and p95, stay within 10 ms of the slowest run of the earlier post's code. [The appendix](#how-streams-were-counted) has the exact limits.
 
 ## Results {#results}
 
@@ -35,7 +35,7 @@ I added the changes one at a time and counted the streams after each one. Each r
 
 | Change | Streams | GPU cost per stream-hour | Median TTFT | Median answer | Accuracy |
 |---|---:|---:|---:|---:|---:|
-| The last post's code | 9 | $0.48 | 76 ms | 495 ms | 75.8% |
+| The earlier post's code | 9 | $0.48 | 76 ms | 495 ms | 75.8% |
 | + FlashAttention 3 | 9 | $0.48 | 67 ms | 494 ms | 75.9% |
 | + GPU preprocessing | 10 | $0.43 | 56 ms | 474 ms | same |
 | + CUDA graphs | 19 | $0.23 | 49 ms | 184 ms | same |
@@ -55,7 +55,7 @@ In the speed test, every question is “What is happening in the latest frames? 
 
 | | Left | Right |
 |---|:---|:---|
-| The last post's code | The chef is grilling the tamales on a barbecue. | The person is holding a plate with food on it. |
+| The earlier post's code | The chef is grilling the tamales on a barbecue. | The person is holding a plate with food on it. |
 | The final version | The chef is grilling the tamales on a barbecue. | The person is holding a plate with a sandwich and fries on it. |
 
 Over a minute with 9 streams, both versions answered the same 33 questions, and 26 of the answers are word for word the same. The other seven describe the same scene differently, like the one on the right.
@@ -71,7 +71,7 @@ Of its 32 language model layers, eight use full attention, with a KV cache that 
 ### Data {#data}
 
 - **Speed:** each stream plays a different video from LVBench, which has long videos such as TV shows, sports broadcasts and vlogs.
-- **Accuracy:** the same 1,151 multiple-choice questions as in the last post, over 398 videos from StreamingBench and OVO-Bench. That's enough to measure a difference of half a point. But half of them are asked within the first three minutes of a video, and the streams here are up to 18 minutes old.
+- **Accuracy:** the same 1,151 multiple-choice questions as in the earlier post, over 398 videos from StreamingBench and OVO-Bench. That's enough to measure a difference of half a point. But half of them are asked within the first three minutes of a video, and the streams here are up to 18 minutes old.
 - **Accuracy with a long history:** 280 questions over 92 LVBench videos, all with the answer shown in the first seven minutes. Each is asked 10 minutes after that, with 10 to 17 minutes of history. They're here because the error of an 8-bit KV cache grows with the history.
 
 ### Hardware {#hardware}
@@ -80,13 +80,13 @@ Every measurement in the main text is from one NVIDIA H100 80 GB. GPU memory is
 
 ## Diagnosis {#diagnosis}
 
-I first profiled the last post's code, to see where the GPU's time and memory were going.
+I first profiled the earlier post's code, to see where the GPU's time and memory were going.
 
 Each stream adds a second of video every second, and a question every 15. Once all of that takes more than one second of GPU time per second, work arrives faster than it's processed, and the queue keeps growing.
 
 The KV caches of all the streams also have to fit in GPU memory. So the number of streams is limited by either GPU time or GPU memory. Close to the GPU time limit, questions also wait longer, so latency can go over its limit first.
 
-With the last post's code, it was GPU time. At 9 streams, processing video took 690 ms of every second (69%) and answering questions took 260 ms (26%). That's 950 ms in total, and a tenth stream would have needed about 105 more. Only 47 of the 85 GB of memory were in use (55%).
+With the earlier post's code, it was GPU time. At 9 streams, processing video took 690 ms of every second (69%) and answering questions took 260 ms (26%). That's 950 ms in total, and a tenth stream would have needed about 105 more. Only 47 of the 85 GB of memory were in use (55%).
 
 Here, GPU time means the time the GPU is occupied with a second of video or a question, so nothing else can start. It isn't running kernels for all of it.
 
@@ -94,7 +94,7 @@ Here, GPU time means the time the GPU is occupied with a second of video or a qu
 
 I ran the same test for another minute, with a timer on every part. A second of video took 74 ms in this run, and 77 in [the main one](#every-step-in-detail). The vision encoder and its preprocessing were 24 of them, and the language model was the other 50. But the GPU only ran kernels for 16 of those 50 (33%):
 
-![One second of video with the last post's code, averaged over a minute with 9 streams.](charts/second.svg)
+![One second of video with the earlier post's code, averaged over a minute with 9 streams.](charts/second.svg)
 
 It spends the rest waiting for the CPU, which launches the language model's 2,200 or so kernels one by one. It starts one about every 22 µs, but each only runs for about 7. So the GPU waits after almost every one:
 
@@ -108,13 +108,13 @@ Every token of history takes 32 KiB in the KV caches, so an 18-minute stream nee
 
 ![The KV cache buffers of the 9 streams, from youngest to oldest.](charts/buffers.svg)
 
-With 9 GB of weights, that leaves room for 19 or 20 streams. GPU time limits the last post's code long before that, but for anything much faster, the limit is memory. So it moves between the two, and each step below targets whichever it is at that point:
+With 9 GB of weights, that leaves room for 19 or 20 streams. GPU time limits the earlier post's code long before that, but for anything much faster, the limit is memory. So it moves between the two, and each step below targets whichever it is at that point:
 
 ![The GPU's time and memory in use after each step, at the most streams it kept up with. Time is out of every second, for video and answers together. Memory is out of 85 GB.](charts/limits.svg)
 
 ## Low-hanging fruit {#low-hanging-fruit}
 
-**FlashAttention 3.** The last post used FlashAttention 2. Version 3 is a rewrite for the H100's generation of GPUs. For a second of video, the attention layers run 1.6× faster with 16,000 tokens of history, and 2.9× with 138,000. [The appendix](#flashattention-3) explains why.
+**FlashAttention 3.** The earlier post used FlashAttention 2. Version 3 is a rewrite for the H100's generation of GPUs. For a second of video, the attention layers run 1.6× faster with 16,000 tokens of history, and 2.9× with 138,000. [The appendix](#flashattention-3) explains why.
 
 **GPU preprocessing.** The CPU was normalizing the frames and cutting them into patches, on the same thread that launches the kernels. That now runs on the GPU, and a timer that made the CPU wait for the GPU is gone.
 
@@ -200,7 +200,7 @@ FP8 also costs time. Converting the new queries, keys and values adds a few smal
 
 ### 4. Fuse the Gated DeltaNet kernels {#4-fuse-the-gated-deltanet-kernels}
 
-Much of the launch overhead that's left is in the first token of each answer, where the question is prefilled. A question can be any length, so it doesn't fit a graph. With the last post's code, that takes 49 ms, and the GPU only runs kernels for about 10 of them.
+Much of the launch overhead that's left is in the first token of each answer, where the question is prefilled. A question can be any length, so it doesn't fit a graph. With the earlier post's code, that takes 49 ms, and the GPU only runs kernels for about 10 of them.
 
 Without a graph, the overhead can still be cut by launching fewer kernels. Most of them are in the Gated DeltaNet layers, so those get new, fused kernels.
 
@@ -260,7 +260,7 @@ Two streams take the same time either way. So when three or more are waiting, up
 
 ## What didn't work {#what-didnt-work}
 
-**Calling the model less often.** The simplest fix for launch overhead is to process four seconds of video per call. With the last post's code, that fits 18 streams instead of 9. But when a question arrives, the video that's waiting has to be processed first, so median TTFT goes from 76 to 112 ms:
+**Calling the model less often.** The simplest fix for launch overhead is to process four seconds of video per call. With the earlier post's code, that fits 18 streams instead of 9. But when a question arrives, the video that's waiting has to be processed first, so median TTFT goes from 76 to 112 ms:
 
 ![A question that arrives with three seconds of video waiting. A sketch.](charts/calls.svg)
 
@@ -272,7 +272,7 @@ The limit is GPU time again. At 40 streams, the GPU is occupied for 970 ms of e
 
 ![Out of every second, at the most streams each version kept up with. It's a separate minute from the one in the results, with a timer on every part, so the numbers differ slightly.](charts/work.svg)
 
-With the last post's code, the GPU only ran kernels for 260 ms of every second (26%). Now it's 730 ms (73%). This is where the time goes:
+With the earlier post's code, the GPU only ran kernels for 260 ms of every second (26%). Now it's 730 ms (73%). This is where the time goes:
 
 | | Out of every second | Share |
 |---|---:|---:|
@@ -292,7 +292,7 @@ The next step would be to batch decoding across streams too, the way serving eng
 
 ## Limitations {#limitations}
 
-- The baseline is the last post's code. A serving engine such as vLLM already has CUDA graphs and allocates its KV cache in blocks, so it has less to gain from the first two optimizations.
+- The baseline is the earlier post's code. A serving engine such as vLLM already has CUDA graphs and allocates its KV cache in blocks, so it has less to gain from the first two optimizations.
 - The counts depend on the machine. The CPU launches the kernels, so its speed matters too. On [another H100](#on-a-second-h100), the same steps went from 8 streams to 36, and the 8-bit KV cache only added one of them, instead of five.
 - Video is already decoded. A real deployment also has to decode 40 videos at once. If that slows down the thread that launches kernels, fewer streams would fit.
 - One model. A model without recurrent layers has fewer small kernels, and would gain less from CUDA graphs and fused kernels.
@@ -303,7 +303,7 @@ The next step would be to batch decoding across streams too, the way serving eng
 
 The task was to answer questions about many live videos on one H100. Every stream sends two frames per second, Qwen3.5-4B has to encode and prefill them within a second of arriving, and a question can come in at any time.
 
-With the last post's code, one H100 kept up with 9 streams. It had no GPU time left for a tenth, even though it only ran kernels for 260 ms of every second (26%). Most of the rest was launch overhead. With that reduced, the next limit was memory, most of it KV caches.
+With the earlier post's code, one H100 kept up with 9 streams. It had no GPU time left for a tenth, even though it only ran kernels for 260 ms of every second (26%). Most of the rest was launch overhead. With that reduced, the next limit was memory, most of it KV caches.
 
 After the two quick wins and five optimizations, the same H100 serves 40 streams. Median TTFT went from 76 to 29 ms, and the median 16-token answer from 495 to 176 ms.
 
@@ -313,7 +313,7 @@ The optimizations reduced three things:
 - KV cache memory. Virtual memory removed the empty part of the buffers, 20 GB at 19 streams, and FP8 halved the bytes per token.
 - GPU time per second of video. Batching four streams in one pass takes 29 ms, instead of 43 one after another.
 
-The order mattered too. Halving the KV cache first wouldn't have added a single stream, because the last post's code was limited by GPU time, with 38 of the 85 GB still free (45%).
+The order mattered too. Halving the KV cache first wouldn't have added a single stream, because the earlier post's code was limited by GPU time, with 38 of the 85 GB still free (45%).
 
 The cost is complexity. This is custom code for one model, with graphs captured for one frame size, and a new model or resolution would need much of it redone.
 
@@ -329,7 +329,7 @@ Each count is then a minute of real-time video on every stream, with frames alre
 |---|---:|---:|---:|---:|
 | Limit | 91 ms | 141 ms | 513 ms | 582 ms |
 
-They're 10 ms above the slowest of three runs of the last post's code at 9 streams, whose p95 TTFT was 84, 96 and 131 ms.
+They're 10 ms above the slowest of three runs of the earlier post's code at 9 streams, whose p95 TTFT was 84, 96 and 131 ms.
 
 A count has to pass twice, out of at most three tries, and the tables show the average of the two that passed. The first question arrives after 5 seconds, so each stream gets three or four in a minute. Every setup is measured on the same machine, one after another.
 
@@ -341,7 +341,7 @@ At the most streams each step kept up with. Work per second of video is how long
 
 | | Streams | Work per second of video | TTFT, median / p95 | Answer, median / p95 | What stopped the next one |
 |---|---:|---:|---:|---:|---|
-| The last post's code | 9 | 77 ms | 76 / 90 ms | 495 / 515 ms | Video |
+| The earlier post's code | 9 | 77 ms | 76 / 90 ms | 495 / 515 ms | Video |
 | + FlashAttention 3 | 9 | 73 ms | 67 / 91 ms | 494 / 526 ms | Video |
 | + GPU preprocessing | 10 | 58 ms | 56 / 62 ms | 474 / 500 ms | Latency |
 | + CUDA graphs | 19 | 18 ms | 49 / 54 ms | 184 / 194 ms | Memory |
@@ -350,18 +350,18 @@ At the most streams each step kept up with. Work per second of video is how long
 | + flash-linear-attention's kernels for video | 33 | 16 ms | 51 / 100 ms | 212 / 258 ms | Video |
 | + New kernels for questions | 36 | 15 ms | 24 / 86 ms | 173 / 237 ms | Latency |
 | + Batching across streams | 40 | 14 ms | 29 / 84 ms | 176 / 231 ms | Latency |
-| The last post's code, called every 4 seconds | 18 | 21 ms | 112 / 160 ms | 528 / 582 ms | Video |
+| The earlier post's code, called every 4 seconds | 18 | 21 ms | 112 / 160 ms | 528 / 582 ms | Video |
 {.wide}
 
 ### On a second H100 {#on-a-second-h100}
 
-I ran the same steps on another H100 80 GB. Modal picks the machine, and on this one, the GPU takes the same time for the same work but waits longer for its CPU: 44 ms per second of video in the language model with the last post's code, instead of 33.
+I ran the same steps on another H100 80 GB. Modal picks the machine, and on this one, the GPU takes the same time for the same work but waits longer for its CPU: 44 ms per second of video in the language model with the earlier post's code, instead of 33.
 
-Its latency limits come from the last post's code there: 100 and 134 ms for median and p95 TTFT, and 600 and 639 ms for answers.
+Its latency limits come from the earlier post's code there: 100 and 134 ms for median and p95 TTFT, and 600 and 639 ms for answers.
 
 | | Streams | Work per second of video | TTFT, median / p95 | Answer, median / p95 | What stopped the next one |
 |---|---:|---:|---:|---:|---|
-| The last post's code | 8 | 84 ms | 84 / 111 ms | 584 / 614 ms | Video |
+| The earlier post's code | 8 | 84 ms | 84 / 111 ms | 584 / 614 ms | Video |
 | + FlashAttention 3 | 7 | 86 ms | 69 / 93 ms | 578 / 610 ms | Latency |
 | + GPU preprocessing | 9 | 70 ms | 72 / 83 ms | 584 / 611 ms | Video |
 | + CUDA graphs | 20 | 18 ms | 59 / 64 ms | 196 / 207 ms | Memory |
@@ -370,7 +370,7 @@ Its latency limits come from the last post's code there: 100 and 134 ms for med
 | + flash-linear-attention's kernels for video | 28 | 18 ms | 67 / 107 ms | 265 / 302 ms | Video |
 | + New kernels for questions | 31 | 17 ms | 31 / 85 ms | 212 / 266 ms | Latency |
 | + Batching across streams | 36 | 14 ms | 67 / 117 ms | 249 / 307 ms | Latency |
-| The last post's code, called every 4 seconds | 14 | 24 ms | 129 / 138 ms | 629 / 649 ms | Video |
+| The earlier post's code, called every 4 seconds | 14 | 24 ms | 129 / 138 ms | 629 / 649 ms | Video |
 {.wide}
 
 Three things are different from the first H100:
