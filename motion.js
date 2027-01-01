@@ -8,8 +8,7 @@ if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: re
   document.querySelectorAll('figure').forEach(el=>once.observe(el));
 }
 
-const clip = document.querySelector('video');
-if (clip && 'IntersectionObserver' in window) {
+if ('IntersectionObserver' in window) document.querySelectorAll('video').forEach(clip => {
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let visible = false;
   function updatePlayback() {
@@ -25,7 +24,33 @@ if (clip && 'IntersectionObserver' in window) {
   }).observe(clip);
   motion.addEventListener('change', updatePlayback);
   document.addEventListener('visibilitychange', updatePlayback);
-}
+});
+
+// The wall of live streams on the home page: each answer appears over its video, a token at a time, as the video plays.
+document.querySelectorAll('[data-wall]').forEach(async wall => {
+  const video = wall.querySelector('video'), count = wall.querySelector('.count'), tiles = wall.querySelector('.tiles');
+  const {median, shown} = await (await fetch(wall.dataset.wall)).json(), HOLD = 3;
+  for (let i = 0; i < 40; i++) tiles.append(Object.assign(document.createElement('div'), {innerHTML: '<span></span>'}));
+  function draw() {
+    const now = video.currentTime, on = {};
+    let done = 0;
+    for (const s of shown) {
+      if (now >= s.t + s.words.at(-1)[0]) done++;
+      if (now >= s.t && now < s.t + HOLD) on[s.tile] = s;
+    }
+    [...tiles.children].forEach((tile, i) => {
+      const s = on[i], said = s ? s.words.filter(([at]) => now >= s.t + at) : [];
+      tile.classList.toggle('on', !!s);
+      tile.firstChild.textContent = said.length ? s.text.slice(0, said.at(-1)[1]) : '';
+    });
+    count.innerHTML = `<b>${done}</b> questions answered in ${Math.floor(now)} seconds. Median time to first token: <b>${median} ms</b>`;
+    if (!video.paused) requestAnimationFrame(draw);
+  }
+  video.addEventListener('play', draw);
+  video.addEventListener('seeked', () => video.paused && draw());
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) video.currentTime = 14;
+  draw();
+});
 
 // How the recurrence kernel splits q @ S, drawn by figures/draw.py: goes through the threads one by one while in view.
 document.querySelectorAll('[data-split]').forEach(root => {

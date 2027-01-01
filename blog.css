@@ -15,6 +15,18 @@ p{margin:0 0 1.25rem;text-wrap:pretty}
 video{display:block;width:100%;height:auto;aspect-ratio:9/8;background:#eee}
 .comparison{max-width:608px;margin:auto}
 .labels{display:grid;grid-template-columns:1fr 1fr;gap:2.22%;font:clamp(.72rem,2.9vw,.9rem)/1.5 var(--mono);margin-bottom:.48rem;color:#424c60}
+.wall{display:block;font:.95rem/1.5 var(--sans)}
+.wall>span{display:block}
+.wall .count{margin-top:.6rem;font-variant-numeric:tabular-nums}
+.wall .count b{color:var(--accent)}
+.wall .screen{position:relative;margin-top:.5rem}
+.wall video{aspect-ratio:1360/1232}
+.tiles{position:absolute;inset:0;display:grid;grid-template:repeat(8,1fr)/repeat(5,1fr)}
+.tiles div{position:relative;margin:0 .6% 2%}
+.tiles .on{box-shadow:0 0 0 2px var(--accent)}
+.tiles span{display:-webkit-box;position:absolute;inset:auto 0 0;max-height:100%;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:4;border:solid transparent;border-width:3px 5px;background:rgba(16,24,40,.82);color:#fff;font:10.5px/1.25 var(--sans);letter-spacing:0}
+.tiles span:empty{display:none}
+@media(max-width:600px){.tiles span{font-size:7px;border-width:1px 3px;-webkit-line-clamp:3}}
 .credit{font-size:.82rem}
 .credit a{color:inherit}
 .lead{margin:1.45rem 0 1.95rem}
