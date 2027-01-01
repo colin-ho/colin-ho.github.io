@@ -26,3 +26,31 @@ if (clip && 'IntersectionObserver' in window) {
   motion.addEventListener('change', updatePlayback);
   document.addEventListener('visibilitychange', updatePlayback);
 }
+
+// How the recurrence kernel splits q @ S, drawn by figures/draw.py: goes through the threads one by one while in view.
+document.querySelectorAll('[data-split]').forEach(root => {
+  const all = n => [...root.querySelectorAll(`[data-${n}]`)], qs = all('q'), parts = all('s'), outs = all('out'), [who] = all('who'), [myQ] = all('my-q'), [myS] = all('my-s'), [myOut] = all('my-out');
+  const color = (g, c) => g.firstChild.setAttribute('fill', c), glide = (p, a, b) => { const q = Math.max(0, Math.min(1, (p - a) / (b - a))); return q * q * (3 - 2 * q); };
+  const sum = n => `rgb(${[227, 231, 239].map((a, i) => Math.round(a + ([35, 78, 207][i] - a) * n / 4))})`;  // darker with every thread added
+  const place = (g, x, y, shown) => { g.setAttribute('transform', `translate(${x} ${y})`); g.setAttribute('visibility', shown ? 'visible' : 'hidden'); };
+  const draw = (at, p) => {  // thread `at`, block after block, with p going from 0 to 1. 16 is the end
+    const end = at === 16, block = end ? 3 : at >> 2, thread = end ? 3 : at & 3, come = glide(p, .08, .36), leave = glide(p, .6, .88);
+    qs.forEach((g, r) => color(g, !end && r === thread ? '#1a2333' : '#b9c3d3'));
+    parts.forEach((g, i) => color(g, !end && i === at ? '#234ecf' : '#b9c6ea'));
+    outs.forEach((g, c) => color(g, sum(c < block || end ? 4 : c > block ? 0 : thread + (leave === 1))));
+    who.firstChild.textContent = end ? '' : `Block ${block}, thread ${thread}`;
+    place(myQ, (18 - 311) * (1 - come), (30 + 48 * thread - 114) * (1 - come), !end);
+    place(myS, (48 + 48 * block - 345) * (1 - come), (30 + 48 * thread - 114) * (1 - come), !end);
+    place(myOut, (48 + 48 * block - 413) * leave, (234 - 131) * leave, !end && p > .46 && leave < 1);
+  };
+  if (matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  let at = 0, spent = 0, seen = false, then = 0;
+  const tick = now => {
+    if (!seen) { then = 0; return; }
+    spent += then ? Math.min(100, now - then) : 0; then = now;
+    const long = at < 4 ? 3000 : 1700;  // slower for the first block
+    if (spent >= long) { spent = 0; at = (at + 1) % 17; }
+    draw(at, spent / long); requestAnimationFrame(tick);
+  };
+  new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen && !then) requestAnimationFrame(tick); }, {threshold: .3}).observe(root.closest('svg'));
+});

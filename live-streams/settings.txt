@@ -1,0 +1,5 @@
+title: How many live video streams fit on one GPU?
+description: One H100 went from 9 live streams to 40 with Qwen3.5-4B, and answers got faster. CUDA graphs, virtual memory, an 8-bit KV cache, fused kernels and batching.
+date: 2027-01-01
+shown date: January 1, 2027
+image: preview.png

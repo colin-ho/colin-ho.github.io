@@ -72,6 +72,9 @@ figure>svg{max-width:590px;margin:auto}
 .perf td:last-child{color:var(--accent);font-weight:600}
 .perf td:not(:first-child){white-space:nowrap}
 .perf small{display:block;font-size:.85rem;color:var(--muted);font-weight:400}
+pre{margin:0 0 1.3em;padding:16px 18px;background:#f6f8fb;border:1px solid #e3e8f0;border-radius:6px;overflow-x:auto;font-size:13.5px;line-height:1.55}
+figure pre{margin:0}
+pre code{font:inherit;font-family:var(--mono);overflow-wrap:normal}
 code{font:.88em var(--mono);overflow-wrap:anywhere}
 @media(max-width:430px){.perf{font-size:.8rem}.perf th,.perf small{font-size:.75rem}.perf td,.perf th{padding-left:.28rem}.perf td:first-child,.perf th:first-child{padding-left:0}}
 .article h2{border-top:1px solid var(--line);padding-top:1.55rem;margin-top:3.65rem;scroll-margin-top:1rem}
@@ -101,9 +104,11 @@ code{font:.88em var(--mono);overflow-wrap:anywhere}
 }
 .article td:last-child,.article .perf td:last-child{color:inherit;font-weight:400}
 .article .compare td:nth-child(2),.article .perf td:nth-child(2){color:var(--accent);font-weight:600}
-.article ul{padding-left:1.4em}
+.article ul,.article ol{padding-left:1.4em}
 
 .article table th{vertical-align:bottom}
 .examples a:focus-visible img{outline:2px solid var(--accent)}
 .examples a{display:block;cursor:zoom-in}
 .examples figcaption a{display:inline;cursor:pointer}
+.article .explain{border:1px solid var(--line);border-radius:8px;background:#f8f9fb;padding:1.1rem 1.25rem;font:.95rem/1.55 var(--sans)}.explain p{margin:0 0 .75rem}.explain p:last-child{margin:0}
+@media(max-width:430px){.article .wide th,.article .wide td{font-size:.68rem;padding-left:.2rem}.article .wide th:first-child,.article .wide td:first-child{padding-left:0}}
