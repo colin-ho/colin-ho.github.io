@@ -13,17 +13,18 @@ if ('IntersectionObserver' in window) document.querySelectorAll('video').forEach
   let visible = false;
   function updatePlayback() {
     if (visible && !document.hidden && !motion.matches) {
-      clip.play().catch(() => {}); // The poster stays visible if autoplay is blocked.
+      if (clip.paused) clip.play().catch(() => {}); // If the browser refuses, the poster stays until one of the events below tries again.
     } else {
       clip.pause();
     }
   }
-  new IntersectionObserver(([entry]) => {
-    visible = entry.isIntersecting;
+  new IntersectionObserver(entries => {
+    visible = entries.at(-1).isIntersecting; // A fast scroll can report several changes at once: the last one is current.
     updatePlayback();
   }).observe(clip);
   motion.addEventListener('change', updatePlayback);
   document.addEventListener('visibilitychange', updatePlayback);
+  if (!clip.controls) for (const event of ['pageshow', 'scroll', 'touchend']) addEventListener(event, updatePlayback, {passive: true});
 });
 
 // The wall of live streams on the home page: each answer appears over its video, a token at a time, as the video plays.
@@ -77,5 +78,5 @@ document.querySelectorAll('[data-split]').forEach(root => {
     if (spent >= long) { spent = 0; at = (at + 1) % 17; }
     draw(at, spent / long); requestAnimationFrame(tick);
   };
-  new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen && !then) requestAnimationFrame(tick); }, {threshold: .3}).observe(root.closest('svg'));
+  new IntersectionObserver(es => { seen = es.at(-1).isIntersecting; if (seen && !then) requestAnimationFrame(tick); }, {threshold: .3}).observe(root.closest('svg'));
 });
