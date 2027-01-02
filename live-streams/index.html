@@ -209,6 +209,7 @@
 </ul>
 <p>The order mattered too. Halving the KV cache first wouldn’t have added a single stream, because the earlier post’s code was limited by GPU time, with 38 of the 85 GB still free (45%).</p>
 <p>The cost is complexity. This is custom code for one model, with graphs captured for one frame size, and a new model or resolution would need much of it redone.</p>
+<p>The code for the optimizations, and the results of the stream and accuracy tests, are on <a href="https://github.com/colin-ho/streamvl">GitHub</a>.</p>
 <h2 id="appendix">Appendix</h2>
 <h3 id="how-streams-were-counted">How streams were counted</h3>
 <p>Every stream is a different video. A stream that’s 10 minutes old has already had the first 10 minutes of its video processed when the test starts, and plays on from there. 18 minutes is about what fits in Qwen’s context window if every visual token is kept.</p>

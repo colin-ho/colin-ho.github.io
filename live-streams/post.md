@@ -317,6 +317,8 @@ The order mattered too. Halving the KV cache first wouldn't have added a single 
 
 The cost is complexity. This is custom code for one model, with graphs captured for one frame size, and a new model or resolution would need much of it redone.
 
+The code for the optimizations, and the results of the stream and accuracy tests, are on [GitHub](https://github.com/colin-ho/streamvl).
+
 ## Appendix {#appendix}
 
 ### How streams were counted {#how-streams-were-counted}
